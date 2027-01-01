@@ -8,17 +8,18 @@ Chạy trên máy có Docker và đã đăng nhập registry. Biến phải đ�
 cd image
 
 # 1. Ceph client theo image nền (20.2.0 với Kolla 2026.1)
-REGISTRY=harbor.example.com PUSH=yes ./build.sh
+REGISTRY=harbor.example.com NAMESPACE=openstack.kolla PUSH=yes ./build.sh
 
 # 2. Ceph client bản chỉ định
-REGISTRY=harbor.example.com CEPH_VERSION=20.2.4 PUSH=yes ./build.sh
+REGISTRY=harbor.example.com NAMESPACE=openstack.kolla CEPH_VERSION=20.2.6 PUSH=yes ./build.sh
 
 # 3. Tự đặt tag
-REGISTRY=harbor.example.com CEPH_VERSION=20.2.4 TAG=1.3.0-ceph20.2.4-r2 PUSH=yes ./build.sh
+REGISTRY=harbor.example.com NAMESPACE=openstack.kolla CEPH_VERSION=20.2.6 TAG=1.3.0-ceph20.2.6-r2 PUSH=yes ./build.sh
 ```
 
+- `REGISTRY` là địa chỉ Harbor, `NAMESPACE` là project trên Harbor (không ghi thì là `openstack.kolla`). Image nền cũng được lấy từ project này; nằm ở chỗ khác thì thêm `BASE_IMAGE=<đường dẫn đầy đủ>`.
 - `CEPH_VERSION` phải có gói cho hệ điều hành của image nền (Ubuntu 24.04 `noble`), không có thì build dừng và báo lỗi. Key Ceph dạng `Ag…` (aes256k) cần client từ 20.2.4.
-- Không ghi `TAG` thì build tự đặt `<bản exporter>-ceph<bản Ceph>`, ví dụ 2 ra `1.3.0-ceph20.2.4`. Build lại sẽ ghi đè image cũ cùng tag trên registry; muốn giữ bản cũ thì đặt `TAG` riêng như ví dụ 3.
+- Không ghi `TAG` thì build tự đặt `<bản exporter>-ceph<bản Ceph>`, ví dụ 2 ra `1.3.0-ceph20.2.6`. Build lại sẽ ghi đè image cũ cùng tag trên registry; muốn giữ bản cũ thì đặt `TAG` riêng như ví dụ 3.
 
 ## Chọn phiên bản từ repo chính thức của Ceph
 
@@ -35,12 +36,12 @@ Ngày 2027-01-01 có: 20.1.0, 20.1.1, 20.2.1, 20.2.2, 20.2.4, 20.2.5, 20.2.6, 21
 Chọn một bản rồi điền vào `CEPH`:
 
 ```bash
-CEPH=20.2.4    # hoặc 21.2.2, ...
+CEPH=20.2.6    # hoặc 21.2.2, ...
 
-REGISTRY=harbor.example.com CEPH_VERSION=$CEPH CEPH_REPO=https://download.ceph.com/debian-$CEPH PUSH=yes ./build.sh
+REGISTRY=harbor.example.com NAMESPACE=openstack.kolla CEPH_VERSION=$CEPH CEPH_REPO=https://download.ceph.com/debian-$CEPH TAG=1.3.0-ceph$CEPH PUSH=yes ./build.sh
 ```
 
-Log build phải có dòng `Adding Ceph repository https://download.ceph.com/debian-20.2.4 (noble)`.
+Log build phải có dòng `Adding Ceph repository https://download.ceph.com/debian-20.2.6 (noble)`.
 
 Bỏ `CEPH_REPO` thì build tìm trong repo của image nền trước, không có mới sang `download.ceph.com`. Ví dụ 19.2.3 có trong repo Ubuntu nên sẽ lấy bản Ubuntu đóng gói.
 
@@ -51,7 +52,7 @@ export http_proxy=http://proxy.example.com:3128
 export https_proxy=http://proxy.example.com:3128
 export no_proxy=localhost,127.0.0.1,::1,.example.com
 
-REGISTRY=harbor.example.com CEPH_VERSION=20.2.4 PUSH=yes ./build.sh
+REGISTRY=harbor.example.com NAMESPACE=openstack.kolla CEPH_VERSION=20.2.6 PUSH=yes ./build.sh
 ```
 
 - Viết tên biến bằng chữ thường. `build.sh` không truyền `HTTPS_PROXY` viết hoa vào bước cài gói Ceph.
@@ -87,8 +88,8 @@ Lỗi hay gặp khi tải source:
 | `GIT_URL`, `GIT_REF` | repo `nguyenhuukhoi/prometheus-libvirt-exporter`, `feat/modernize-exporter` |
 | `REGISTRY`, `NAMESPACE`, `IMAGE_NAME` | bắt buộc đặt, `openstack.kolla`, `libvirt-exporter` |
 | `BASE_IMAGE` | `<registry>/<namespace>/prometheus-base:2026.1-ubuntu-noble` |
-| `CEPH_VERSION` | rỗng = bản mặc định trong repo của `BASE_IMAGE`; `20.2.4` = đúng bản đó, không có trong repo của image nền thì tự lấy từ `download.ceph.com` |
+| `CEPH_VERSION` | rỗng = bản mặc định trong repo của `BASE_IMAGE`; `20.2.6` = đúng bản đó, không có trong repo của image nền thì tự lấy từ `download.ceph.com` |
 | `CEPH_REPO` | rỗng = `https://download.ceph.com/debian-<bản>`; điền khi dùng mirror nội bộ (phải kèm `CEPH_VERSION`) |
-| `TAG` | tự sinh `<bản>-ceph<bản Ceph>`, ví dụ `1.3.0-ceph20.2.4`. Commit nằm trong label `org.opencontainers.image.revision` của image |
+| `TAG` | tự sinh `<bản>-ceph<bản Ceph>`, ví dụ `1.3.0-ceph20.2.6`. Commit nằm trong label `org.opencontainers.image.revision` của image |
 
 Dockerfile này khác Dockerfile trong repo exporter: nó dựa trên image nền Kolla, vì `kolla_container` không có tuỳ chọn `--user`, `--read-only` hay `--cap-drop` như hướng dẫn Docker trong `install-docker.md`. Role không chạy được với image build từ Dockerfile gốc. User trong image là `prometheus` (42472), trùng UID trong `nova_libvirt`.
