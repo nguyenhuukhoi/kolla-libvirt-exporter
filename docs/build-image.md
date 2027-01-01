@@ -12,9 +12,13 @@ REGISTRY=harbor.example.com PUSH=yes ./build.sh
 
 # 2. Ceph client bản chỉ định
 REGISTRY=harbor.example.com CEPH_VERSION=20.2.4 PUSH=yes ./build.sh
+
+# 3. Tự đặt tag
+REGISTRY=harbor.example.com CEPH_VERSION=20.2.4 TAG=1.3.0-ceph20.2.4-r2 PUSH=yes ./build.sh
 ```
 
 - `CEPH_VERSION` phải có gói cho hệ điều hành của image nền (Ubuntu 24.04 `noble`), không có thì build dừng và báo lỗi. Key Ceph dạng `Ag…` (aes256k) cần client từ 20.2.4.
+- Không ghi `TAG` thì build tự đặt `<bản exporter>-ceph<bản Ceph>`, ví dụ 2 ra `1.3.0-ceph20.2.4`. Build lại sẽ ghi đè image cũ cùng tag trên registry; muốn giữ bản cũ thì đặt `TAG` riêng như ví dụ 3.
 
 ## Chọn phiên bản từ repo chính thức của Ceph
 
