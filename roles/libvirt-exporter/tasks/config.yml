@@ -2,25 +2,20 @@
 - name: Validate settings and source files
   ansible.builtin.import_tasks: validate.yml
 
+# root owns everything, the group is the exporter's, so the container can read
+# the files but not change them.
 - name: Ensure config directories exist
   become: true
   ansible.builtin.file:
-    path: "{{ node_config_directory }}/libvirt-exporter{{ item }}"
+    path: "{{ libvirt_exporter_config_dir }}{{ item }}"
     state: directory
-    owner: "{{ config_owner_user }}"
-    group: "{{ config_owner_group }}"
-    mode: "0770"
+    owner: root
+    group: "{{ libvirt_exporter_gid }}"
+    mode: "0750"
   loop:
     - ""
     - "/ceph"
     - "/web"
-
-- name: Copy over config.json
-  become: true
-  ansible.builtin.template:
-    src: libvirt-exporter.json.j2
-    dest: "{{ node_config_directory }}/libvirt-exporter/config.json"
-    mode: "0660"
 
 - name: Copy over Ceph files
   when: libvirt_exporter_enable_ceph | bool
@@ -29,14 +24,18 @@
     - name: Copy over clusters.yml
       ansible.builtin.template:
         src: clusters.yml.j2
-        dest: "{{ node_config_directory }}/libvirt-exporter/clusters.yml"
-        mode: "0660"
+        dest: "{{ libvirt_exporter_config_dir }}/clusters.yml"
+        owner: root
+        group: "{{ libvirt_exporter_gid }}"
+        mode: "0640"
 
     - name: Copy over Ceph configuration
       ansible.builtin.copy:
         src: "{{ item.conf }}"
-        dest: "{{ node_config_directory }}/libvirt-exporter/ceph/{{ item.name }}.conf"
-        mode: "0660"
+        dest: "{{ libvirt_exporter_config_dir }}/ceph/{{ item.name }}.conf"
+        owner: root
+        group: "{{ libvirt_exporter_gid }}"
+        mode: "0640"
       loop: "{{ libvirt_exporter_ceph_clusters }}"
       loop_control:
         label: "{{ item.name }}"
@@ -44,8 +43,10 @@
     - name: Copy over Ceph keyrings
       ansible.builtin.copy:
         src: "{{ item.keyring }}"
-        dest: "{{ node_config_directory }}/libvirt-exporter/ceph/{{ item.name }}.keyring"
-        mode: "0600"
+        dest: "{{ libvirt_exporter_config_dir }}/ceph/{{ item.name }}.keyring"
+        owner: root
+        group: "{{ libvirt_exporter_gid }}"
+        mode: "0640"
       diff: false
       loop: "{{ libvirt_exporter_ceph_clusters }}"
       loop_control:
@@ -55,19 +56,20 @@
   become: true
   ansible.builtin.copy:
     src: "{{ item }}"
-    dest: "{{ node_config_directory }}/libvirt-exporter/web/{{ item | basename }}"
-    mode: "0600"
+    dest: "{{ libvirt_exporter_config_dir }}/web/{{ item | basename }}"
+    owner: root
+    group: "{{ libvirt_exporter_gid }}"
+    mode: "0640"
   diff: false
   loop: "{{ [libvirt_exporter_web_config] + libvirt_exporter_web_files }}"
   when: libvirt_exporter_web_config | length > 0
 
 # Keyrings and certificates that are no longer configured must not stay.
-- name: Find Ceph and web files on the host
+- name: Find generated files on the host
   become: true
   ansible.builtin.find:
-    paths:
-      - "{{ node_config_directory }}/libvirt-exporter/ceph"
-      - "{{ node_config_directory }}/libvirt-exporter/web"
+    paths: "{{ libvirt_exporter_config_dir }}"
+    recurse: true
   register: libvirt_exporter_present_files
 
 - name: Remove files that are no longer configured
@@ -80,6 +82,7 @@
     names: "{{ libvirt_exporter_ceph_clusters | map(attribute='name') | list if libvirt_exporter_enable_ceph | bool else [] }}"
     web: "{{ [libvirt_exporter_web_config] + libvirt_exporter_web_files if libvirt_exporter_web_config else [] }}"
     wanted: >-
-      {{ (names | product(['.conf', '.keyring']) | map('join') | map('regex_replace', '^', 'ceph/') | list
+      {{ ((['clusters.yml'] if libvirt_exporter_enable_ceph | bool else [])
+          + names | product(['.conf', '.keyring']) | map('join') | map('regex_replace', '^', 'ceph/') | list
           + web | map('basename') | map('regex_replace', '^', 'web/') | list)
-         | map('regex_replace', '^', node_config_directory ~ '/libvirt-exporter/') | list }}
+         | map('regex_replace', '^', libvirt_exporter_config_dir ~ '/') | list }}

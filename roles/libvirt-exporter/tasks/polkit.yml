@@ -31,7 +31,7 @@
         group: root
         mode: "0644"
         force: false
-      when: kolla_action != 'precheck'
+      when: libvirt_exporter_action != 'precheck'
 
     - name: Wait for polkit to load the action
       become: true
@@ -42,5 +42,5 @@
       delay: 1
       changed_when: false
       when:
-        - kolla_action != 'precheck'
+        - libvirt_exporter_action != 'precheck'
         - not ansible_check_mode

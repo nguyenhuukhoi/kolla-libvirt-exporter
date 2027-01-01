@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Build the libvirt-exporter image and optionally push it to a registry.
 # Every setting can be overridden from the environment, for example:
-#   REGISTRY=harbor.example.com NAMESPACE=kolla PUSH=yes ./build.sh
+#   REGISTRY=harbor.example.com NAMESPACE=monitoring PUSH=yes ./build.sh
 set -euo pipefail
 
 GIT_URL=${GIT_URL:-https://github.com/nguyenhuukhoi/prometheus-libvirt-exporter.git}
 GIT_REF=${GIT_REF:-feat/modernize-exporter}    # branch, tag or commit
 REGISTRY=${REGISTRY:?set REGISTRY, for example REGISTRY=harbor.example.com}
-NAMESPACE=${NAMESPACE:-openstack.kolla}
+NAMESPACE=${NAMESPACE:?set NAMESPACE, the project on the registry, for example NAMESPACE=monitoring}
 IMAGE_NAME=${IMAGE_NAME:-libvirt-exporter}
-BASE_IMAGE=${BASE_IMAGE:-$REGISTRY/$NAMESPACE/prometheus-base:2026.1-ubuntu-noble}
+BASE_IMAGE=${BASE_IMAGE:-ubuntu:24.04}
 GO_IMAGE=${GO_IMAGE:-golang:1.27-bookworm}
 CEPH_VERSION=${CEPH_VERSION:-}                 # e.g. 20.2.4, empty = the one BASE_IMAGE offers
 CEPH_REPO=${CEPH_REPO:-}                       # empty = download.ceph.com, used only when needed
@@ -44,13 +44,13 @@ candidate="$IMAGE_NAME:build-$revision-$$"
 
 run() { "$DOCKER" run --rm --network none --entrypoint "$1" "$candidate" "${@:2}"; }
 run prometheus-libvirt-exporter --version
+run ceph-conf --version
 ceph=$(run rbd --version | awk '{print $3}')
 test -n "$ceph"
 if [ -n "$CEPH_VERSION" ] && [ "${CEPH_VERSION%%-*}" != "$ceph" ]; then
   echo "ERROR: asked for Ceph $CEPH_VERSION but the image has $ceph" >&2
   exit 1
 fi
-test "$(run id -un)" = prometheus
 
 image="$REGISTRY/$NAMESPACE/$IMAGE_NAME:${TAG:-$version-ceph$ceph}"
 "$DOCKER" tag "$candidate" "$image"

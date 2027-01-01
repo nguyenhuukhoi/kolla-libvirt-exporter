@@ -1,9 +1,0 @@
----
-- name: Remove libvirt-exporter
-  hosts: "{{ libvirt_exporter_hosts | default('compute') }}"
-  gather_facts: false
-  tasks:
-    - name: Remove container and generated configuration
-      ansible.builtin.include_role:
-        name: libvirt-exporter
-        tasks_from: destroy.yml

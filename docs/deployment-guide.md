@@ -5,11 +5,11 @@ Từng bước từ lúc clone repo, build image đến khi có số liệu, kè
 | Thành phần | Phiên bản |
 |---|---|
 | Exporter | 1.3.0 |
-| Ceph client trong image | 20.2.4 |
-| Image nền | `prometheus-base:2026.1-ubuntu-noble` |
-| Kolla-Ansible | 2026.1 |
+| Ceph client trong image | 20.2.6 |
+| Image nền | `ubuntu:24.04` |
+| Ansible | xem [yêu cầu](../README.md#yêu-cầu) |
 
-Chưa kiểm thử: nhiều cụm Ceph, Podman, bản Kolla khác, key Ceph dạng aes256k.
+Chưa kiểm thử: nhiều cụm Ceph, Podman, key Ceph dạng aes256k, libvirt cài thẳng trên host.
 
 Các giá trị cần thay theo hệ thống của bạn:
 
@@ -17,19 +17,17 @@ Các giá trị cần thay theo hệ thống của bạn:
 |---|---|
 | `<nhánh-hoặc-tag>` | Phiên bản playbook muốn lấy, ví dụ `main` |
 | `harbor.example.com` | Địa chỉ registry |
-| `openstack.kolla` | Project (namespace) chứa image Kolla trên registry |
-| `/opt/kolla-venv` | Virtualenv đang cài `kolla-ansible` |
-| `~/multinode` | Inventory của cụm |
+| `monitoring` | Project trên registry, phải tạo sẵn |
 | `192.0.2.11` | IP của một compute |
 | `volumes`, `vms` | Pool Ceph chứa đĩa VM |
 
 ## Bức tranh chung
 
 ```
- Máy build (Docker)              Deployment node                  Compute
- build.sh ──► image ──► Harbor   libvirt-exporter.sh ──Ansible──► container libvirt_exporter :9000
+ Máy build (Docker)              Máy chạy Ansible                  Compute
+ build.sh ──► image ──► Harbor   libvirt-exporter.sh ──Ansible──► container libvirt-exporter :9000
                           │      /etc/libvirt-exporter/               ▲
-                          │      (ceph.conf + keyring) ── chép ──► /etc/kolla/libvirt-exporter/
+                          │      (ceph.conf + keyring) ── chép ──► /etc/prometheus-libvirt-exporter/
                           └────────────── compute tự pull ────────────┘
 ```
 
@@ -37,20 +35,20 @@ Exporter hỏi hai nơi: **libvirt** (CPU, RAM, mạng, đĩa của từng VM) v
 
 ## Bước 1. Build image và đẩy lên Harbor (máy build)
 
-Cần Docker và internet. Registry phải có sẵn image nền `prometheus-base:2026.1-ubuntu-noble` của Kolla.
+Cần Docker và internet. Project trên registry phải có sẵn.
 
 ```bash
 git clone -b <nhánh-hoặc-tag> https://github.com/nguyenhuukhoi/kolla-libvirt-exporter.git
 cd kolla-libvirt-exporter/image
 
 docker login harbor.example.com
-REGISTRY=harbor.example.com NAMESPACE=openstack.kolla CEPH_VERSION=20.2.4 PUSH=yes ./build.sh
+REGISTRY=harbor.example.com NAMESPACE=monitoring CEPH_VERSION=20.2.6 PUSH=yes ./build.sh
 ```
 
 | Phần | Ý nghĩa |
 |---|---|
-| `REGISTRY`, `NAMESPACE` | Nơi lấy image nền và cũng là nơi đẩy image mới lên. `REGISTRY` bắt buộc phải có |
-| `CEPH_VERSION=20.2.4` | Chọn bản Ceph client. Bỏ đi thì lấy theo image nền (20.2.0) |
+| `REGISTRY`, `NAMESPACE` | Registry và project nhận image. Bắt buộc phải có |
+| `CEPH_VERSION=20.2.6` | Chọn bản Ceph client. Bỏ đi thì lấy bản có sẵn trong Ubuntu 24.04 (19.2.3) |
 | `PUSH=yes` | Build xong đẩy luôn. Bỏ đi thì image chỉ nằm trên máy build |
 | `./build.sh` | Tải source exporter, biên dịch, cài `ceph-common`, kiểm tra image rồi đặt tag |
 
@@ -61,10 +59,10 @@ Nếu ra internet qua proxy thì xem [Build qua proxy](build-image.md#build-qua-
 Kết quả đúng là dòng cuối:
 
 ```
-IMAGE=harbor.example.com/openstack.kolla/libvirt-exporter:1.3.0-ceph20.2.4
+IMAGE=harbor.example.com/monitoring/libvirt-exporter:1.3.0-ceph20.2.6
 ```
 
-Đọc tag: exporter `1.3.0`, Ceph client `20.2.4`. Phần sau dấu `:` cuối cùng sẽ dùng ở bước 4.
+Đọc tag: exporter `1.3.0`, Ceph client `20.2.6`. Phần sau dấu `:` cuối cùng sẽ dùng ở bước 4.
 
 ## Bước 2. Tạo key Ceph chỉ đọc (máy quản trị Ceph, làm một lần)
 
@@ -78,42 +76,46 @@ ceph auth get-or-create client.libvirt-exporter \
 
 Exporter chỉ cần đọc, nên không dùng chung key của Cinder hay Nova vì các key đó có quyền ghi vào volume. `umask 077` để file key chỉ chủ của nó đọc được.
 
-## Bước 3. Đặt ceph.conf và keyring (deployment node, làm một lần)
+## Bước 3. Đặt ceph.conf và keyring (máy chạy Ansible, làm một lần)
 
-Chép `ceph.conf` và file keyring ở bước 2 sang deployment node, rồi:
+Chép `ceph.conf` và file keyring ở bước 2 sang máy chạy Ansible, rồi:
 
 ```bash
-sudo install -d -m 0750 /etc/libvirt-exporter
-sudo install -m 0600 ceph.conf /etc/libvirt-exporter/primary.conf
-sudo install -m 0600 primary.client.libvirt-exporter.keyring /etc/libvirt-exporter/
-sudo ls -l /etc/libvirt-exporter
+sudo install -d -o "$USER" -m 0750 /etc/libvirt-exporter
+install -m 0600 ceph.conf /etc/libvirt-exporter/primary.conf
+install -m 0600 primary.client.libvirt-exporter.keyring /etc/libvirt-exporter/
+ls -l /etc/libvirt-exporter
 ```
 
 | Phần | Ý nghĩa |
 |---|---|
-| `install -d -m 0750` | Tạo thư mục, người dùng thường không vào được |
-| `install -m 0600` | Chép file và đặt quyền trong một lệnh, chỉ root đọc được. Keyring là mật khẩu vào Ceph |
+| `install -d -o "$USER" -m 0750` | Tạo thư mục cho tài khoản chạy Ansible, người khác không vào được |
+| `install -m 0600` | Chép file và đặt quyền trong một lệnh, chỉ tài khoản đó đọc được. Keyring là mật khẩu vào Ceph |
 | `primary` | Tên cụm Ceph do mình đặt, khớp với `name: "primary"` ở bước 4 |
 
-Thư mục này nằm ngoài `/etc/kolla` nên tách khỏi cấu hình Kolla. Khi deploy, role chép hai file sang `/etc/kolla/libvirt-exporter/ceph/` trên từng compute. Chỗ đó do role quản lý, đừng sửa tay vì lần deploy sau sẽ ghi đè.
+Khi deploy, role chép hai file sang `/etc/prometheus-libvirt-exporter/ceph/` trên từng compute. Chỗ đó do role quản lý, đừng sửa tay vì lần deploy sau sẽ ghi đè.
 
-## Bước 4. Khai báo biến (deployment node)
+## Bước 4. Khai báo biến (máy chạy Ansible)
 
 ```bash
 git clone -b <nhánh-hoặc-tag> https://github.com/nguyenhuukhoi/kolla-libvirt-exporter.git
 cd kolla-libvirt-exporter
+cp inventory.example.ini inventory.ini
 cp vars/site.example.yml vars/site.yml
 ```
+
+Sửa `inventory.ini`: tên và IP các compute, `ansible_user` là tài khoản SSH có quyền root hoặc sudo.
 
 Sửa `vars/site.yml`:
 
 ```yaml
 libvirt_exporter_registry: "harbor.example.com"
-libvirt_exporter_namespace: "openstack.kolla"
-libvirt_exporter_tag: "1.3.0-ceph20.2.4"     # tag vừa build ở bước 1
+libvirt_exporter_namespace: "monitoring"
+libvirt_exporter_tag: "1.3.0-ceph20.2.6"     # tag vừa build ở bước 1
 
 libvirt_exporter_hosts: "compute"            # nhóm máy trong inventory
 libvirt_exporter_port: 9000
+libvirt_exporter_interface: ""               # ví dụ "bond0": chỉ nghe trên IP của card này
 
 libvirt_exporter_enable_ceph: true
 libvirt_exporter_ceph_clusters:
@@ -124,23 +126,22 @@ libvirt_exporter_ceph_clusters:
     pools: ["volumes", "vms"]                # pool chứa đĩa VM
 ```
 
-Git bỏ qua `vars/site.yml`, nên `git pull` không đè lên và bạn không lỡ commit nó. Build bản mới thì thường chỉ phải sửa dòng `libvirt_exporter_tag`.
+Git bỏ qua `inventory.ini` và `vars/site.yml`, nên `git pull` không đè lên và bạn không lỡ commit nó. Build bản mới thì thường chỉ phải sửa dòng `libvirt_exporter_tag`.
 
-## Bước 5. Deploy (deployment node)
+## Bước 5. Deploy (máy chạy Ansible)
 
 ```bash
-export KOLLA_VENV=/opt/kolla-venv
+ansible-galaxy collection install -r requirements.yml    # một lần
 
-sudo -E ./libvirt-exporter.sh precheck -i ~/multinode -e @vars/site.yml
-sudo -E ./libvirt-exporter.sh pull     -i ~/multinode -e @vars/site.yml
-sudo -E ./libvirt-exporter.sh deploy   -i ~/multinode -e @vars/site.yml
+./libvirt-exporter.sh precheck -i inventory.ini -e @vars/site.yml
+./libvirt-exporter.sh pull     -i inventory.ini -e @vars/site.yml
+./libvirt-exporter.sh deploy   -i inventory.ini -e @vars/site.yml
 ```
 
 | Phần | Ý nghĩa |
 |---|---|
-| `KOLLA_VENV` | Chỗ cài `kolla-ansible` của cụm |
-| `sudo -E` | Chạy bằng root để đọc được keyring; `-E` giữ lại `KOLLA_VENV` |
-| `-i ~/multinode` | Inventory, tức danh sách máy |
+| `requirements.yml` | Cài collection `community.docker`, phần Ansible dùng để điều khiển Docker |
+| `-i inventory.ini` | Inventory, tức danh sách máy |
 | `-e @vars/site.yml` | Nạp biến từ file. Dấu `@` nghĩa là "đọc file này" |
 
 **`precheck`** chỉ kiểm tra: biến đúng chưa, có file Ceph chưa, cổng có ai giữ không, có quyền đọc libvirt không. Kết quả đúng là `changed=0 failed=0`.
@@ -167,10 +168,10 @@ compute01 : ok=27  changed=3  unreachable=0  failed=0
 | `changed=3` | Có thay đổi, ví dụ đổi image |
 | `changed=0` | Không có gì mới, container giữ nguyên |
 
-## Bước 6. Kiểm tra (deployment node)
+## Bước 6. Kiểm tra (máy chạy Ansible)
 
 ```bash
-sudo -E ./libvirt-exporter.sh check -i ~/multinode -e @vars/site.yml
+./libvirt-exporter.sh check -i inventory.ini -e @vars/site.yml
 
 curl -s --noproxy "*" http://192.0.2.11:9000/metrics | grep rbd_collector
 ```
@@ -186,13 +187,13 @@ curl -s --noproxy "*" http://192.0.2.11:9000/metrics | grep rbd_collector
 Xem container và log trên mọi compute cùng lúc:
 
 ```bash
-A="sudo $KOLLA_VENV/bin/ansible -i $HOME/multinode compute -b -m command -a"
-$A "docker ps --filter name=libvirt_exporter"
-$A "docker logs --tail 3 libvirt_exporter"
-$A "docker exec libvirt_exporter rbd --version"
+A="ansible -i inventory.ini compute -b -m command -a"
+$A "docker ps --filter name=libvirt-exporter"
+$A "docker logs --tail 3 libvirt-exporter"
+$A "docker exec libvirt-exporter rbd --version"
 ```
 
-Cần thấy `(healthy)` và `ceph version 20.2.4`. Ansible in `CHANGED` cho mọi lệnh kiểu này, kể cả lệnh chỉ đọc.
+Cần thấy `(healthy)` và `ceph version 20.2.6`. Ansible in `CHANGED` cho mọi lệnh kiểu này, kể cả lệnh chỉ đọc.
 
 Cuối cùng, khai báo các compute vào Prometheus:
 
@@ -205,7 +206,7 @@ Cuối cùng, khai báo các compute vào Prometheus:
 
 ## Bật mật khẩu và HTTPS (không bắt buộc)
 
-Mặc định ai vào được mạng quản trị cũng đọc được số liệu, gồm cả tên VM và tên project. Muốn chặn thì bật mật khẩu (basic auth), HTTPS (TLS), hoặc cả hai.
+Mặc định exporter nghe trên mọi IP của compute, ai nối tới được cổng 9000 cũng đọc được số liệu, gồm cả tên VM và tên project. Nên đặt `libvirt_exporter_interface` là card mạng quản trị. Muốn chặn thì bật mật khẩu (basic auth), HTTPS (TLS), hoặc cả hai.
 
 | Chọn | Chặn người không có mật khẩu | Mã hoá đường truyền |
 |---|---|---|
@@ -220,15 +221,16 @@ Image đã có sẵn `htpasswd` và `openssl`, không phải cài gì lên host.
 Chạy trên máy có Docker, ví dụ máy build. Chỉ dùng HTTPS thì bỏ qua bước này.
 
 ```bash
-docker run --rm -it harbor.example.com/openstack.kolla/libvirt-exporter:1.3.0-ceph20.2.4 \
-  htpasswd -nBC 10 prometheus
+docker run --rm -it --entrypoint htpasswd \
+  harbor.example.com/monitoring/libvirt-exporter:1.3.0-ceph20.2.6 \
+  -nBC 10 prometheus
 ```
 
 Lệnh hỏi mật khẩu rồi in ra `prometheus:$2y$10$...`. Phần sau dấu `:` là mã băm; từ mã này không đọc ngược ra mật khẩu được.
 
 ### 2. Chuẩn bị chứng chỉ
 
-Chỉ dùng mật khẩu thì bỏ qua bước này. Đặt file vào `/etc/libvirt-exporter/` trên deployment node, theo một trong hai dạng:
+Chỉ dùng mật khẩu thì bỏ qua bước này. Đặt file vào `/etc/libvirt-exporter/` trên máy chạy Ansible, theo một trong hai dạng:
 
 | Dạng | File |
 |---|---|
@@ -240,7 +242,7 @@ Cả hai dạng đều phải là PEM, tức mở ra thấy `-----BEGIN ...`. Kh
 **Có CA nội bộ:** xin một chứng chỉ ghi IP của mọi compute, rồi để hai file, hoặc gộp thành một:
 
 ```bash
-cat server.crt intermediate-ca.crt server.key | sudo install -m 0600 /dev/stdin /etc/libvirt-exporter/server.pem
+cat server.crt intermediate-ca.crt server.key | install -m 0600 /dev/stdin /etc/libvirt-exporter/server.pem
 ```
 
 Chứng chỉ của server phải đứng trước chứng chỉ CA. Khoá đặt ở đầu hay cuối đều được.
@@ -248,7 +250,7 @@ Chứng chỉ của server phải đứng trước chứng chỉ CA. Khoá đặ
 **Không có CA:** tạo chứng chỉ tự ký, hạn 825 ngày:
 
 ```bash
-sudo openssl req -x509 -newkey rsa:2048 -nodes -days 825 \
+openssl req -x509 -newkey rsa:2048 -nodes -days 825 \
   -subj "/CN=libvirt-exporter" \
   -addext "subjectAltName=IP:192.0.2.11,IP:192.0.2.12" \
   -keyout /etc/libvirt-exporter/server.key \
@@ -259,7 +261,7 @@ sudo openssl req -x509 -newkey rsa:2048 -nodes -days 825 \
 
 ### 3. Tạo `web.yml`
 
-File `/etc/libvirt-exporter/web.yml` trên deployment node. Chỉ ghi tên file, không ghi đường dẫn:
+File `/etc/libvirt-exporter/web.yml` trên máy chạy Ansible. Chỉ ghi tên file, không ghi đường dẫn:
 
 ```yaml
 basic_auth_users:                 # bỏ phần này nếu chỉ dùng HTTPS
@@ -278,7 +280,7 @@ tls_server_config:
 ```
 
 ```bash
-sudo chmod 0600 /etc/libvirt-exporter/web.yml
+chmod 0600 /etc/libvirt-exporter/web.yml
 ```
 
 ### 4. Khai báo biến rồi deploy
@@ -348,7 +350,7 @@ Làm cùng lúc với bước 4, không thì Prometheus sẽ mất số liệu. 
 | Thay keyring | Chép đè file ở bước 3 → `deploy` |
 | Quay lại bản trước | Đặt `libvirt_exporter_tag` về tag cũ → `deploy` |
 | Thử một compute trước | Thêm `--limit <tên host>` |
-| Gỡ hẳn | `sudo -E ./libvirt-exporter.sh destroy -i ~/multinode -e @vars/site.yml` |
+| Gỡ hẳn | `./libvirt-exporter.sh destroy -i inventory.ini -e @vars/site.yml` |
 
 ## Lỗi dễ gặp
 
@@ -356,8 +358,11 @@ Làm cùng lúc với bước 4, không thì Prometheus sẽ mất số liệu. 
 |---|---|
 | `REGISTRY: set REGISTRY, for example ...` | Chưa đặt `REGISTRY` khi build |
 | Build báo `no usable Ceph repository` | Bản Ceph đó không có gói cho hệ điều hành của image nền. Chọn bản khác |
-| Tag không đổi mà container vẫn bị tạo lại | Build lại sinh ra image mới dưới cùng tag. Muốn giữ bản cũ thì đặt tag riêng, ví dụ thêm `TAG=1.3.0-ceph20.2.4-r2` trước `./build.sh` |
-| `Set KOLLA_VENV to the kolla-ansible virtualenv` | Chưa `export KOLLA_VENV`, hoặc quên `-E` sau `sudo` |
+| Tag không đổi mà container vẫn bị tạo lại | Build lại sinh ra image mới dưới cùng tag. Muốn giữ bản cũ thì đặt tag riêng, ví dụ thêm `TAG=1.3.0-ceph20.2.6-r2` trước `./build.sh` |
+| `ansible-playbook not found` | Chưa cài Ansible. Ansible nằm trong virtualenv thì `export ANSIBLE_VENV=/đường/dẫn/venv` |
+| `couldn't resolve module/action 'community.docker...'` | Chưa cài collection: `ansible-galaxy collection install -r requirements.yml` |
+| `is not a complete image name` | Thiếu `libvirt_exporter_registry`, `_namespace` hoặc `_tag` trong `vars/site.yml` |
+| `401 Unauthorized` khi pull | Registry không cho tải ẩn danh. Đặt `libvirt_exporter_registry_username` và `_password`, xem [variables.md](variables.md) |
 | `port 9000 is used by pid ...` | Chương trình khác giữ cổng, thường là exporter cũ cài bằng systemd. Dừng nó, hoặc đổi `libvirt_exporter_port` |
 | Dừng ở bước thử quyền | Sai user, keyring hoặc pool. Container cũ vẫn chạy; sửa rồi deploy lại |
 | Sửa biến rồi deploy mà vẫn ra bản cũ | Sửa nhầm file. Xem lại `cat vars/site.yml` trước khi deploy |

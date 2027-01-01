@@ -2,6 +2,10 @@
 - name: Validate settings and source files
   ansible.builtin.import_tasks: validate.yml
 
+- name: Check access to Docker
+  become: true
+  community.docker.docker_host_info:
+
 - name: Check the port
   ansible.builtin.import_tasks: port.yml
 

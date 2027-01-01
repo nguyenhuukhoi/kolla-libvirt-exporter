@@ -1,13 +1,6 @@
 ---
 profile: production
 offline: true
-# Provided by kolla-ansible at run time, see libvirt-exporter.sh.
-mock_modules:
-  - kolla_container
-mock_roles:
-  - service-check-containers
-  - service-images-pull
-  - service-stop
 skip_list:
-  - role-name            # hyphenated role names, as in Kolla-Ansible
+  - role-name            # hyphenated role name
   - yaml[line-length]

@@ -1,8 +1,7 @@
-# Created by libvirt-exporter.sh
-/group_vars
 # Site specific settings, never commit addresses or credentials
 /vars/*
 !/vars/site.example.yml
+/inventory.ini
 *.keyring
 # Internal lab material
 /demo/

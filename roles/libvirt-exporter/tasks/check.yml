@@ -1,7 +1,7 @@
 ---
 - name: Wait for the listener
   ansible.builtin.wait_for:
-    host: "{{ '127.0.0.1' if libvirt_exporter_listen_address in ['', '0.0.0.0', '::'] else libvirt_exporter_listen_address }}"
+    host: "{{ libvirt_exporter_probe_host }}"
     port: "{{ libvirt_exporter_port }}"
     timeout: 30
 
@@ -51,4 +51,4 @@
           - >-
             not (libvirt_exporter_verify_rbd_strict | bool)
             or libvirt_exporter_summary | select('search', '_errors') | reject('search', ' 0$') | list | length == 0
-        fail_msg: "Collection is incomplete, see the summary above and: {{ kolla_container_engine }} logs {{ libvirt_exporter_container_name }}"
+        fail_msg: "Collection is incomplete, see the summary above and: docker logs {{ libvirt_exporter_container_name }}"

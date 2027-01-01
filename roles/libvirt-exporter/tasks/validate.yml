@@ -1,14 +1,22 @@
 ---
+- name: Validate the image name
+  ansible.builtin.import_tasks: validate_image.yml
+
+- name: Validate the configuration directory
+  ansible.builtin.import_tasks: validate_dir.yml
+
 - name: Validate variables
   ansible.builtin.assert:
     quiet: true
     that:
       - libvirt_exporter_socket is match('/run/libvirt/.+-ro$')
       - libvirt_exporter_port | int > 0
+      - libvirt_exporter_user is match('^[0-9]+:[0-9]+$')
       - libvirt_exporter_extra_args | select('search', '\s') | list | length == 0
     fail_msg: >-
       Check libvirt_exporter_socket (read-only socket under /run/libvirt),
-      libvirt_exporter_port and libvirt_exporter_extra_args (no spaces).
+      libvirt_exporter_port, libvirt_exporter_user (numeric UID:GID)
+      and libvirt_exporter_extra_args (no spaces).
 
 - name: Validate Ceph clusters
   ansible.builtin.assert:
@@ -28,12 +36,7 @@
   delegate_to: localhost
   become: false
   register: libvirt_exporter_sources
-  loop: >-
-    {{ ((libvirt_exporter_ceph_clusters | map(attribute='conf') | list
-         + libvirt_exporter_ceph_clusters | map(attribute='keyring') | list)
-        if libvirt_exporter_enable_ceph | bool else [])
-       + ([libvirt_exporter_web_config] + libvirt_exporter_web_files
-          if libvirt_exporter_web_config else []) }}
+  loop: "{{ libvirt_exporter_sources_wanted }}"
 
 - name: Require the source files
   ansible.builtin.assert:

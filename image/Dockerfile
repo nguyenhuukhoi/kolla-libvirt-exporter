@@ -1,7 +1,7 @@
-# Kolla flavoured image for prometheus-libvirt-exporter.
+# prometheus-libvirt-exporter with the Ceph RBD tools.
 # Build context: a checkout of the exporter source (see build.sh).
 ARG GO_IMAGE=golang:1.27-bookworm
-ARG BASE_IMAGE
+ARG BASE_IMAGE=ubuntu:24.04
 
 FROM ${GO_IMAGE} AS build
 WORKDIR /src
@@ -10,12 +10,8 @@ ARG REVISION=unknown
 RUN CGO_ENABLED=0 go build -trimpath -mod=vendor \
       -ldflags="-s -w -X main.revision=${REVISION}" -o /exporter .
 
-# Any image that carries the Kolla runtime (kolla_start, kolla_set_configs)
-# and the prometheus user works here.
+# Any Ubuntu or Debian image.
 FROM ${BASE_IMAGE}
-USER root
-# apache2-utils (htpasswd) and openssl prepare the password and certificate for
-# web.yml, so nothing has to be installed on a host.
 # Empty: the ceph-common that BASE_IMAGE's repositories offer by default.
 # X.Y.Z or a full package version: exactly that one, taken from BASE_IMAGE's
 # repositories when they have it, otherwise from CEPH_REPO.
@@ -24,7 +20,10 @@ ARG CEPH_VERSION=""
 ARG CEPH_REPO=""
 ARG CEPH_KEY_URL=https://download.ceph.com/keys/release.asc
 ARG CEPH_KEY_FINGERPRINT=08B73419AC32B4E966C1A330E84AC2C0460F3994
+# apache2-utils (htpasswd) and openssl prepare the password and certificate for
+# web.yml, so nothing has to be installed on a host.
 RUN set -eu; \
+    export DEBIAN_FRONTEND=noninteractive; \
     list=/etc/apt/sources.list.d/ceph-build.list; \
     pin=/etc/apt/preferences.d/ceph-build; \
     key=/usr/share/keyrings/ceph-build.asc; \
@@ -37,6 +36,7 @@ RUN set -eu; \
         repo=${CEPH_REPO:-https://download.ceph.com/debian-${CEPH_VERSION%%-*}}; \
         . /etc/os-release; \
         echo "Adding Ceph repository $repo ($VERSION_CODENAME)"; \
+        apt-get install -y --no-install-recommends ca-certificates curl gnupg; \
         curl -fsSL --retry 3 -o "$key" "$CEPH_KEY_URL"; \
         export GNUPGHOME=$(mktemp -d); \
         gpg --batch --quiet --show-keys --with-colons "$key" \
@@ -54,14 +54,18 @@ RUN set -eu; \
     fi; \
     apt-get install -y --no-install-recommends --allow-downgrades ceph-common \
       apache2-utils openssl; \
+    apt-get purge -y --auto-remove curl gnupg; \
     rm -rf /var/lib/apt/lists/* "$list" "$pin" "$key"; \
-    rbd --version; ceph-conf --version; \
-    command -v kolla_start htpasswd openssl; id prometheus
+    rbd --version; ceph-conf --version; htpasswd -v 2>&1 | grep -q Usage; openssl version
 COPY --from=build /exporter /usr/bin/prometheus-libvirt-exporter
 ARG REVISION=unknown
-LABEL name="libvirt-exporter" \
-      org.opencontainers.image.title="libvirt-exporter" \
-      org.opencontainers.image.description="prometheus-libvirt-exporter with the Kolla runtime and Ceph RBD tools" \
+LABEL org.opencontainers.image.title="libvirt-exporter" \
+      org.opencontainers.image.description="prometheus-libvirt-exporter with Ceph RBD tools" \
       org.opencontainers.image.source="https://github.com/nguyenhuukhoi/prometheus-libvirt-exporter" \
       org.opencontainers.image.revision="${REVISION}"
-USER prometheus
+# Unprivileged default. The role sets the user that libvirt accepts.
+USER 65534:65534
+EXPOSE 9000
+HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
+  CMD ["/usr/bin/prometheus-libvirt-exporter", "--healthcheck"]
+ENTRYPOINT ["/usr/bin/prometheus-libvirt-exporter"]

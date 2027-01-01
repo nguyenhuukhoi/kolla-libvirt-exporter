@@ -1,3 +1,0 @@
----
-- name: Deploy libvirt-exporter
-  ansible.builtin.import_tasks: deploy.yml
