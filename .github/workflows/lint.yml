@@ -1,0 +1,18 @@
+---
+name: lint
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ansible-lint shellcheck-py
+      - run: ansible-lint
+      - run: shellcheck libvirt-exporter.sh image/build.sh

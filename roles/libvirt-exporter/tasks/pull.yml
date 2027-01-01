@@ -1,0 +1,4 @@
+---
+- name: Pull libvirt-exporter image
+  ansible.builtin.import_role:
+    name: service-images-pull

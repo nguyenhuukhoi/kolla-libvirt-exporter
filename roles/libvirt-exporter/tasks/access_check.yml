@@ -1,0 +1,34 @@
+---
+# Runs next to the current container and opens no port, so a failure leaves
+# the running exporter untouched.
+- name: Test libvirt and Ceph access
+  vars:
+    service: "{{ libvirt_exporter_services['libvirt-exporter'] }}"
+  become: true
+  block:
+    - name: Run the access check container
+      kolla_container:
+        action: "start_container"
+        common_options: "{{ docker_common_options }}"
+        name: "{{ service.container_name }}_check"
+        image: "{{ service.image }}"
+        volumes: "{{ service.volumes }}"
+        dimensions: "{{ service.dimensions }}"
+        environment: "{{ service.environment }}"
+        command: >-
+          bash -c "sudo -E kolla_set_configs >/dev/null 2>&1 &&
+          exec {{ libvirt_exporter_binary }} --check-config {{ libvirt_exporter_collect_args | join(' ') }}"
+        detach: false
+        restart_policy: oneshot
+        labels:
+          LIBVIRT_EXPORTER_CHECK:
+      register: libvirt_exporter_access
+      changed_when: false
+  rescue:
+    - name: Report the failed access check
+      ansible.builtin.fail:
+        msg:
+          - "The exporter cannot reach libvirt or Ceph. The running container was not changed, but the new configuration is on the host and would be loaded by a restart. Fix the variables and deploy again."
+          - "{{ libvirt_exporter_access.msg | default('') }}"
+          - "{{ libvirt_exporter_access.stdout | default('') }}"
+          - "{{ libvirt_exporter_access.stderr | default('') }}"

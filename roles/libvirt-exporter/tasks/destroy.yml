@@ -1,0 +1,26 @@
+---
+- name: Remove libvirt-exporter container
+  become: true
+  kolla_container:
+    action: "stop_and_remove_container"
+    common_options: "{{ docker_common_options }}"
+    name: "{{ libvirt_exporter_container_name }}"
+
+- name: Remove generated configuration
+  become: true
+  ansible.builtin.file:
+    path: "{{ node_config_directory }}/libvirt-exporter"
+    state: absent
+
+# kolla_container removes the unit file but leaves this link behind.
+- name: Remove the leftover systemd link
+  become: true
+  ansible.builtin.file:
+    path: "/etc/systemd/system/multi-user.target.wants/kolla-{{ libvirt_exporter_container_name }}-container.service"
+    state: absent
+
+- name: Reload systemd
+  become: true
+  ansible.builtin.systemd:
+    daemon_reload: true
+  changed_when: false

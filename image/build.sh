@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Build the libvirt-exporter image and optionally push it to a registry.
+# Every setting can be overridden from the environment, for example:
+#   REGISTRY=harbor.example.com NAMESPACE=kolla PUSH=yes ./build.sh
+set -euo pipefail
+
+GIT_URL=${GIT_URL:-https://github.com/nguyenhuukhoi/prometheus-libvirt-exporter.git}
+GIT_REF=${GIT_REF:-feat/modernize-exporter}    # branch, tag or commit
+REGISTRY=${REGISTRY:?set REGISTRY, for example REGISTRY=harbor.example.com}
+NAMESPACE=${NAMESPACE:-openstack.kolla}
+IMAGE_NAME=${IMAGE_NAME:-libvirt-exporter}
+BASE_IMAGE=${BASE_IMAGE:-$REGISTRY/$NAMESPACE/prometheus-base:2026.1-ubuntu-noble}
+GO_IMAGE=${GO_IMAGE:-golang:1.27-bookworm}
+CEPH_VERSION=${CEPH_VERSION:-}                 # e.g. 20.2.4, empty = the one BASE_IMAGE offers
+CEPH_REPO=${CEPH_REPO:-}                       # empty = download.ceph.com, used only when needed
+TAG=${TAG:-}                                   # empty = <version>-ceph<X.Y.Z>
+PUSH=${PUSH:-no}
+DOCKER=${DOCKER:-docker}
+
+if [ -n "$CEPH_REPO" ] && [ -z "$CEPH_VERSION" ]; then
+  echo "ERROR: CEPH_REPO needs CEPH_VERSION" >&2
+  exit 1
+fi
+
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+git init -q "$work/src"
+git -C "$work/src" fetch -q --depth 1 "$GIT_URL" "$GIT_REF"
+git -C "$work/src" checkout -q FETCH_HEAD
+revision=$(git -C "$work/src" rev-parse --short=7 HEAD)
+version=$(tr -d '[:space:]' < "$work/src/VERSION")
+rm -rf "$work/src/.git"
+
+candidate="$IMAGE_NAME:build-$revision-$$"
+# Proxy variables are taken from the calling shell when they are set.
+"$DOCKER" build --network=host -f "$here/Dockerfile" \
+  --build-arg http_proxy --build-arg https_proxy --build-arg no_proxy \
+  --build-arg BASE_IMAGE="$BASE_IMAGE" --build-arg GO_IMAGE="$GO_IMAGE" \
+  --build-arg CEPH_VERSION="$CEPH_VERSION" --build-arg CEPH_REPO="$CEPH_REPO" \
+  --build-arg REVISION="$revision" \
+  -t "$candidate" "$work/src"
+
+run() { "$DOCKER" run --rm --network none --entrypoint "$1" "$candidate" "${@:2}"; }
+run prometheus-libvirt-exporter --version
+ceph=$(run rbd --version | awk '{print $3}')
+test -n "$ceph"
+if [ -n "$CEPH_VERSION" ] && [ "${CEPH_VERSION%%-*}" != "$ceph" ]; then
+  echo "ERROR: asked for Ceph $CEPH_VERSION but the image has $ceph" >&2
+  exit 1
+fi
+test "$(run id -un)" = prometheus
+
+image="$REGISTRY/$NAMESPACE/$IMAGE_NAME:${TAG:-$version-ceph$ceph}"
+"$DOCKER" tag "$candidate" "$image"
+"$DOCKER" rmi "$candidate" >/dev/null
+if [ "$PUSH" = yes ]; then
+  "$DOCKER" push "$image"
+fi
+echo "IMAGE=$image"

@@ -1,0 +1,9 @@
+# Created by libvirt-exporter.sh
+/group_vars
+# Site specific settings, never commit addresses or credentials
+/vars/*
+!/vars/site.example.yml
+*.keyring
+# Internal lab material
+/demo/
+/TEST-REPORT-*.md

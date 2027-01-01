@@ -1,0 +1,27 @@
+---
+# Copy to vars/site.yml, adjust, then pass it with: -e @vars/site.yml
+# All variables: roles/libvirt-exporter/defaults/main.yml
+
+# Image
+libvirt_exporter_registry: "harbor.example.com"
+libvirt_exporter_namespace: "openstack.kolla"
+libvirt_exporter_tag: "1.3.0-ceph20.2.4"
+
+# Where to run
+libvirt_exporter_hosts: "compute"
+libvirt_exporter_port: 9000
+
+# Ceph, one entry per cluster
+libvirt_exporter_enable_ceph: true
+libvirt_exporter_ceph_clusters:
+  - name: "primary"
+    conf: "/etc/libvirt-exporter/primary.conf"
+    user: "libvirt-exporter"
+    keyring: "/etc/libvirt-exporter/primary.client.libvirt-exporter.keyring"
+    pools: ["volumes", "vms"]
+#  - name: "secondary"
+#    conf: "/etc/libvirt-exporter/secondary.conf"
+#    user: "libvirt-exporter"
+#    keyring: "/etc/libvirt-exporter/secondary.client.libvirt-exporter.keyring"
+#    pools: ["volumes"]
+#    refresh_interval: "30m"

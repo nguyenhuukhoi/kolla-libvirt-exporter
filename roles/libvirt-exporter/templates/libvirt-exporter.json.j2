@@ -1,0 +1,25 @@
+{% set files = [] %}
+{% if libvirt_exporter_enable_ceph | bool %}
+{%   set _ = files.append('clusters.yml') %}
+{%   for cluster in libvirt_exporter_ceph_clusters %}
+{%     set _ = files.extend(['ceph/' ~ cluster.name ~ '.conf', 'ceph/' ~ cluster.name ~ '.keyring']) %}
+{%   endfor %}
+{% endif %}
+{% if libvirt_exporter_web_config %}
+{%   for path in [libvirt_exporter_web_config] + libvirt_exporter_web_files %}
+{%     set _ = files.append('web/' ~ (path | basename)) %}
+{%   endfor %}
+{% endif %}
+{
+    "command": {{ libvirt_exporter_command | to_json }},
+    "config_files": [
+{% for file in files %}
+        {
+            "source": "{{ container_config_directory }}/{{ file }}",
+            "dest": "/etc/libvirt-exporter/{{ file }}",
+            "owner": "{{ libvirt_exporter_user }}",
+            "perm": "0600"
+        }{{ "," if not loop.last }}
+{% endfor %}
+    ]
+}
