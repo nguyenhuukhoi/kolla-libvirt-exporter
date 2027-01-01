@@ -56,7 +56,7 @@ REGISTRY=harbor.example.com NAMESPACE=openstack.kolla CEPH_VERSION=20.2.4 PUSH=y
 
 **Biến phải đứng trước `./build.sh`.** Viết `./build.sh PUSH=yes` thì biến bị bỏ qua mà không báo lỗi.
 
-Nếu ra internet qua proxy thì `export http_proxy=... https_proxy=...` trước khi chạy.
+Nếu ra internet qua proxy thì xem [Build qua proxy](build-image.md#build-qua-proxy).
 
 Kết quả đúng là dòng cuối:
 

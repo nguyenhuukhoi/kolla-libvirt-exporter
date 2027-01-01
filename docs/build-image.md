@@ -12,18 +12,9 @@ REGISTRY=harbor.example.com PUSH=yes ./build.sh
 
 # 2. Ceph client bản chỉ định
 REGISTRY=harbor.example.com CEPH_VERSION=20.2.4 PUSH=yes ./build.sh
-
-# 3. Chỉ định cả exporter lẫn Ceph client, tự đặt tag
-REGISTRY=harbor.example.com \
-  GIT_REF=f1bb8220fafa8a3bbde17269d0effe5d039de009 \
-  CEPH_VERSION=20.2.4 \
-  TAG=1.3.0-f1bb822-ceph20.2.4 \
-  PUSH=yes ./build.sh
 ```
 
 - `CEPH_VERSION` phải có gói cho hệ điều hành của image nền (Ubuntu 24.04 `noble`), không có thì build dừng và báo lỗi. Key Ceph dạng `Ag…` (aes256k) cần client từ 20.2.4.
-- `GIT_REF` nhận nhánh, tag hoặc commit đủ 40 ký tự. Commit rút gọn như `f1bb822` sẽ báo `couldn't find remote ref`.
-- Hai commit có cùng số bản sẽ sinh ra cùng một tag và ghi đè nhau trên registry. Khi chỉ định commit thì đặt `TAG` riêng như ví dụ 3.
 
 ## Chọn phiên bản từ repo chính thức của Ceph
 
@@ -42,15 +33,48 @@ Chọn một bản rồi điền vào `CEPH`:
 ```bash
 CEPH=20.2.4    # hoặc 21.2.2, ...
 
-REGISTRY=harbor.example.com \
-  CEPH_VERSION=$CEPH \
-  CEPH_REPO=https://download.ceph.com/debian-$CEPH \
-  PUSH=yes ./build.sh
+REGISTRY=harbor.example.com CEPH_VERSION=$CEPH CEPH_REPO=https://download.ceph.com/debian-$CEPH PUSH=yes ./build.sh
 ```
 
 Log build phải có dòng `Adding Ceph repository https://download.ceph.com/debian-20.2.4 (noble)`.
 
 Bỏ `CEPH_REPO` thì build tìm trong repo của image nền trước, không có mới sang `download.ceph.com`. Ví dụ 19.2.3 có trong repo Ubuntu nên sẽ lấy bản Ubuntu đóng gói.
+
+## Build qua proxy
+
+```bash
+export http_proxy=http://proxy.example.com:3128
+export https_proxy=http://proxy.example.com:3128
+export no_proxy=localhost,127.0.0.1,::1,.example.com
+
+REGISTRY=harbor.example.com CEPH_VERSION=20.2.4 PUSH=yes ./build.sh
+```
+
+- Viết tên biến bằng chữ thường. `build.sh` không truyền `HTTPS_PROXY` viết hoa vào bước cài gói Ceph.
+- Trong `no_proxy`, cả một tên miền thì ghi `.example.com`. Ghi `*.example.com` thì `git` và `curl` bỏ qua, vẫn đi qua proxy.
+- Chạy bằng sudo thì dùng `sudo -E ./build.sh` để giữ các biến này.
+
+Các biến trên dùng cho bước tải source exporter và cài gói Ceph. Kéo image nền và push lên registry là việc của dịch vụ Docker, phải đặt proxy riêng trong `/etc/systemd/system/docker.service.d/http-proxy.conf`:
+
+```ini
+[Service]
+Environment="HTTP_PROXY=http://proxy.example.com:3128"
+Environment="HTTPS_PROXY=http://proxy.example.com:3128"
+Environment="NO_PROXY=localhost,127.0.0.1,::1,harbor.example.com"
+```
+
+Nạp lại bằng lệnh dưới. Lệnh này khởi động lại Docker, container đang chạy trên máy build có thể bị dừng:
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl restart docker
+```
+
+Lỗi hay gặp khi tải source:
+
+| Thông báo | Cách xử lý |
+|---|---|
+| `Failed to connect to <proxy>` | Máy build không nối được tới proxy. Kiểm địa chỉ, cổng và firewall |
+| `curl 92 HTTP/2 stream ... was not closed cleanly`, `early EOF` | Kết nối bị ngắt giữa chừng. Chạy lại; vẫn lỗi thì `git config --global http.version HTTP/1.1` rồi chạy lại |
 
 ## Biến môi trường
 
