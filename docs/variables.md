@@ -22,7 +22,7 @@ Mặc định của mọi biến nằm trong [defaults/main.yml](../roles/libvir
 | `libvirt_exporter_ceph_clusters` | 1 cụm `primary` | Danh sách cụm: `name`, `conf`, `user`, `keyring`, `pools`; tuỳ chọn `monitors`, `refresh_interval`, `timeout` |
 | `libvirt_exporter_ceph_refresh_interval`, `_ceph_timeout` | `10m`, `20s` | Mặc định cho mọi cụm |
 | `libvirt_exporter_web_config`, `_web_files` | rỗng | `web.yml` (mật khẩu, TLS) và chứng chỉ đi kèm, xem [cách bật](deployment-guide.md#bật-mật-khẩu-và-https-không-bắt-buộc) |
-| `libvirt_exporter_install_polkit_action` | `false` | Cài action `org.libvirt.unix.monitor` nếu compute chưa có |
+| `libvirt_exporter_install_polkit_action` | `false` (file mẫu đặt `true`) | Cài action `org.libvirt.unix.monitor` nếu compute chưa có |
 | `libvirt_exporter_verify_rbd_strict` | `true` | Báo lỗi khi có disk RBD quét hỏng hoặc thuộc cụm chưa khai báo |
 
 **Mật khẩu registry:** đừng ghi vào file sẽ commit. Docker lưu thông tin đăng nhập trong `/root/.docker/config.json` trên mỗi compute, nên dùng tài khoản robot chỉ có quyền pull.

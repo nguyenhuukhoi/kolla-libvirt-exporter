@@ -38,8 +38,8 @@ Exporter hỏi hai nơi: **libvirt** (CPU, RAM, mạng, đĩa của từng VM) v
 Cần Docker và internet. Project trên registry phải có sẵn.
 
 ```bash
-git clone -b <nhánh-hoặc-tag> https://github.com/nguyenhuukhoi/kolla-libvirt-exporter.git
-cd kolla-libvirt-exporter/image
+git clone -b <nhánh-hoặc-tag> https://github.com/nguyenhuukhoi/auto-prometheus-libvirt-exporter.git
+cd auto-prometheus-libvirt-exporter/image
 
 docker login harbor.example.com
 REGISTRY=harbor.example.com NAMESPACE=monitoring CEPH_VERSION=20.2.6 PUSH=yes ./build.sh
@@ -98,8 +98,8 @@ Khi deploy, role chép hai file sang `/etc/prometheus-libvirt-exporter/ceph/` tr
 ## Bước 4. Cài collection và khai báo biến (máy chạy Ansible)
 
 ```bash
-git clone -b <nhánh-hoặc-tag> https://github.com/nguyenhuukhoi/kolla-libvirt-exporter.git
-cd kolla-libvirt-exporter
+git clone -b <nhánh-hoặc-tag> https://github.com/nguyenhuukhoi/auto-prometheus-libvirt-exporter.git
+cd auto-prometheus-libvirt-exporter
 ```
 
 Cài collection `community.docker`, phần Ansible dùng để điều khiển Docker. Chỉ làm một lần, chỉ trên máy chạy Ansible:
@@ -130,6 +130,7 @@ libvirt_exporter_tag: "1.3.0-ceph20.2.6"     # tag vừa build ở bước 1
 libvirt_exporter_hosts: "compute"            # nhóm máy trong inventory
 libvirt_exporter_port: 9000
 libvirt_exporter_interface: ""               # ví dụ "bond0": chỉ nghe trên IP của card này
+libvirt_exporter_install_polkit_action: true # cài quyền chỉ xem của libvirt nếu compute chưa có
 
 libvirt_exporter_enable_ceph: true
 libvirt_exporter_ceph_clusters:
@@ -374,6 +375,7 @@ Làm cùng lúc với bước 4, không thì Prometheus sẽ mất số liệu. 
 | `couldn't resolve module/action 'community.docker...'` | Chưa cài collection: `ansible-galaxy collection install -r requirements.yml` |
 | `is not a complete image name` | Thiếu `libvirt_exporter_registry`, `_namespace` hoặc `_tag` trong `vars/site.yml` |
 | `401 Unauthorized` khi pull | Registry không cho tải ẩn danh. Đặt `libvirt_exporter_registry_username` và `_password`, xem [variables.md](variables.md) |
+| `The host has no polkit action org.libvirt.unix.monitor` | Compute chưa có file khai báo quyền xem của libvirt, hay gặp khi libvirt chạy trong container. Đặt `libvirt_exporter_install_polkit_action: true` trong `vars/site.yml` rồi chạy lại, xem [variables.md](variables.md) |
 | `port 9000 is used by pid ...` | Chương trình khác giữ cổng, thường là exporter cũ cài bằng systemd. Dừng nó, hoặc đổi `libvirt_exporter_port` |
 | Dừng ở bước thử quyền | Sai user, keyring hoặc pool. Container cũ vẫn chạy; sửa rồi deploy lại |
 | Sửa biến rồi deploy mà vẫn ra bản cũ | Sửa nhầm file. Xem lại `cat vars/site.yml` trước khi deploy |

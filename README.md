@@ -1,4 +1,4 @@
-# libvirt-exporter
+# auto-prometheus-libvirt-exporter
 
 Run [prometheus-libvirt-exporter](https://github.com/nguyenhuukhoi/prometheus-libvirt-exporter) (libvirt and Ceph RBD metrics) as a Docker container on KVM hosts, deployed with plain Ansible. Documentation is in Vietnamese.
 
@@ -22,8 +22,8 @@ Playbook chạy exporter thành container Docker trên các compute. Exporter ch
 Dành cho người đã có image trên registry và file Ceph trong `/etc/libvirt-exporter/`. Chưa có thì làm theo [hướng dẫn triển khai](docs/deployment-guide.md).
 
 ```bash
-git clone -b <nhánh-hoặc-tag> https://github.com/nguyenhuukhoi/kolla-libvirt-exporter.git
-cd kolla-libvirt-exporter
+git clone -b <nhánh-hoặc-tag> https://github.com/nguyenhuukhoi/auto-prometheus-libvirt-exporter.git
+cd auto-prometheus-libvirt-exporter
 ansible-galaxy collection install -r requirements.yml
 cp inventory.example.ini inventory.ini    # sửa IP các compute
 cp vars/site.example.yml vars/site.yml    # sửa registry, tag, cụm Ceph

@@ -16,6 +16,11 @@ libvirt_exporter_port: 9000
 # Listen only on the IPv4 address of this interface, empty = every address
 libvirt_exporter_interface: ""
 
+# Install the read-only polkit policy shipped by libvirt on hosts that lack it.
+# Any local process that can open the read-only socket may then view domains.
+# Set to false to install a policy of your own instead.
+libvirt_exporter_install_polkit_action: true
+
 # Ceph, one entry per cluster
 libvirt_exporter_enable_ceph: true
 libvirt_exporter_ceph_clusters:
