@@ -95,11 +95,25 @@ ls -l /etc/libvirt-exporter
 
 Khi deploy, role chép hai file sang `/etc/prometheus-libvirt-exporter/ceph/` trên từng compute. Chỗ đó do role quản lý, đừng sửa tay vì lần deploy sau sẽ ghi đè.
 
-## Bước 4. Khai báo biến (máy chạy Ansible)
+## Bước 4. Cài collection và khai báo biến (máy chạy Ansible)
 
 ```bash
 git clone -b <nhánh-hoặc-tag> https://github.com/nguyenhuukhoi/kolla-libvirt-exporter.git
 cd kolla-libvirt-exporter
+```
+
+Cài collection `community.docker`, phần Ansible dùng để điều khiển Docker. Chỉ làm một lần, chỉ trên máy chạy Ansible:
+
+```bash
+ansible-galaxy collection install -r requirements.yml
+ansible-galaxy collection list community.docker    # cần từ 3.6.0
+```
+
+Cài Ansible bằng `pip install ansible` (gói đầy đủ) thì đã có sẵn collection này. Cài bằng `ansible-core` thì phải chạy lệnh trên.
+
+Tạo file inventory và file biến từ file mẫu:
+
+```bash
 cp inventory.example.ini inventory.ini
 cp vars/site.example.yml vars/site.yml
 ```
@@ -131,8 +145,6 @@ Git bỏ qua `inventory.ini` và `vars/site.yml`, nên `git pull` không đè l�
 ## Bước 5. Deploy (máy chạy Ansible)
 
 ```bash
-ansible-galaxy collection install -r requirements.yml    # một lần
-
 ./libvirt-exporter.sh precheck -i inventory.ini -e @vars/site.yml
 ./libvirt-exporter.sh pull     -i inventory.ini -e @vars/site.yml
 ./libvirt-exporter.sh deploy   -i inventory.ini -e @vars/site.yml
@@ -140,7 +152,6 @@ ansible-galaxy collection install -r requirements.yml    # một lần
 
 | Phần | Ý nghĩa |
 |---|---|
-| `requirements.yml` | Cài collection `community.docker`, phần Ansible dùng để điều khiển Docker |
 | `-i inventory.ini` | Inventory, tức danh sách máy |
 | `-e @vars/site.yml` | Nạp biến từ file. Dấu `@` nghĩa là "đọc file này" |
 
